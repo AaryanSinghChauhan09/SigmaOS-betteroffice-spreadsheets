@@ -6,8 +6,20 @@ Part of [SigmaOS](https://github.com/AaryanSinghChauhan09/Sigma).
 
 ## Usage
 ```bash
-betteroffice-sheets --help
+betteroffice-sheets list        # candidate applications and install status
+betteroffice-sheets status      # detection status
+betteroffice-sheets launch      # launch first available app
+betteroffice-sheets launch APP  # launch a specific app (args after --)
 ```
+
+## Commands
+
+| Command | Description |
+|---|---|
+| `list` | List candidate backing applications and which are installed |
+| `status` | Show detection status (exit 1 if none found) |
+| `launch [app]` | Launch the first available app, or a named one; extra args after `--` are passed through |
+
 
 ## License
 GPL-3.0-or-later
