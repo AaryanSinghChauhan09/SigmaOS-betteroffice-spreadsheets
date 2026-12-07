@@ -1,85 +1,164 @@
 #![forbid(unsafe_code)]
-//! BetterOffice spreadsheet library
+//! BetterOffice spreadsheet formula engine and CSV exporter for SigmaOS.
+
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use thiserror::Error;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Component {
-    pub id: String,
+#[derive(Debug, Error, PartialEq, Eq)]
+pub enum SheetError {
+    #[error("invalid cell reference: {0}")]
+    InvalidRef(String),
+    #[error("cyclic formula detected at {0}")]
+    Cycle(String),
+    #[error("invalid formula: {0}")]
+    InvalidFormula(String),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum CellValue {
+    Empty,
+    Number(f64),
+    Text(String),
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct Sheet {
     pub name: String,
-    pub enabled: bool,
-    pub status: ComponentStatus,
+    pub cells: BTreeMap<String, String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub enum ComponentStatus {
-    Active,
-    Inactive,
-    Error(String),
-}
-
-#[derive(Debug, Error)]
-pub enum ComponentError {
-    #[error("component not found: {0}")]
-    NotFound(String),
-    #[error("invalid component id: {0}")]
-    InvalidId(String),
-    #[error("duplicate component: {0}")]
-    Duplicate(String),
-}
-
-pub struct ComponentRegistry {
-    components: Vec<Component>,
-}
-
-impl ComponentRegistry {
-    pub fn new() -> Self {
+impl Sheet {
+    pub fn new(name: impl Into<String>) -> Self {
         Self {
-            components: Vec::new(),
+            name: name.into(),
+            cells: BTreeMap::new(),
         }
     }
 
-    pub fn register(
-        &mut self,
-        id: impl Into<String>,
-        name: impl Into<String>,
-    ) -> Result<(), ComponentError> {
-        let id = id.into();
-        if id.is_empty() {
-            return Err(ComponentError::InvalidId(id));
-        }
-        if self.components.iter().any(|c| c.id == id) {
-            return Err(ComponentError::Duplicate(id));
-        }
-        self.components.push(Component {
-            id,
-            name: name.into(),
-            enabled: true,
-            status: ComponentStatus::Inactive,
-        });
+    pub fn set_cell(&mut self, cell_ref: &str, raw: impl Into<String>) -> Result<(), SheetError> {
+        let norm = normalize_ref(cell_ref)?;
+        self.cells.insert(norm, raw.into());
         Ok(())
     }
 
-    pub fn get(&self, id: &str) -> Option<&Component> {
-        self.components.iter().find(|c| c.id == id)
+    pub fn eval_cell(&self, cell_ref: &str) -> Result<CellValue, SheetError> {
+        let norm = normalize_ref(cell_ref)?;
+        let mut visiting = Vec::new();
+        self.eval_inner(&norm, &mut visiting)
     }
 
-    pub fn activate(&mut self, id: &str) -> Result<(), ComponentError> {
-        self.components
-            .iter_mut()
-            .find(|c| c.id == id)
-            .map(|c| c.status = ComponentStatus::Active)
-            .ok_or_else(|| ComponentError::NotFound(id.to_string()))
+    fn eval_inner(&self, norm: &str, visiting: &mut Vec<String>) -> Result<CellValue, SheetError> {
+        let Some(raw) = self.cells.get(norm) else {
+            return Ok(CellValue::Empty);
+        };
+        let trimmed = raw.trim();
+        if !trimmed.starts_with('=') {
+            if let Ok(n) = trimmed.parse::<f64>() {
+                return Ok(CellValue::Number(n));
+            }
+            return Ok(CellValue::Text(trimmed.to_string()));
+        }
+        if visiting.iter().any(|v| v == norm) {
+            return Err(SheetError::Cycle(norm.to_string()));
+        }
+        visiting.push(norm.to_string());
+        let expr = trimmed[1..].trim();
+        let res = self.eval_formula(expr, visiting);
+        visiting.pop();
+        res
     }
 
-    pub fn list(&self) -> &[Component] {
-        &self.components
+    fn eval_formula(
+        &self,
+        expr: &str,
+        visiting: &mut Vec<String>,
+    ) -> Result<CellValue, SheetError> {
+        let open = expr
+            .find('(')
+            .ok_or_else(|| SheetError::InvalidFormula(expr.to_string()))?;
+        let close = expr
+            .rfind(')')
+            .ok_or_else(|| SheetError::InvalidFormula(expr.to_string()))?;
+        let func = expr[..open].trim().to_ascii_uppercase();
+        let arg = expr[open + 1..close].trim();
+        let refs = expand_range(arg)?;
+        let mut nums = Vec::new();
+        for r in refs {
+            if let CellValue::Number(n) = self.eval_inner(&r, visiting)? {
+                nums.push(n);
+            }
+        }
+        let val = match func.as_str() {
+            "SUM" => nums.iter().sum(),
+            "AVG" | "AVERAGE" => {
+                if nums.is_empty() {
+                    0.0
+                } else {
+                    nums.iter().sum::<f64>() / (nums.len() as f64)
+                }
+            }
+            "MIN" => nums.iter().copied().reduce(f64::min).unwrap_or(0.0),
+            "MAX" => nums.iter().copied().reduce(f64::max).unwrap_or(0.0),
+            "COUNT" => nums.len() as f64,
+            _ => return Err(SheetError::InvalidFormula(expr.to_string())),
+        };
+        Ok(CellValue::Number(val))
+    }
+
+    pub fn to_csv(&self, rows: usize, cols: usize) -> String {
+        let mut out = String::new();
+        for r in 1..=rows {
+            let mut row_vals = Vec::with_capacity(cols);
+            for c in 0..cols {
+                let col_ch = (b'A' + (c as u8)) as char;
+                let cell_ref = format!("{col_ch}{r}");
+                let s = match self.eval_cell(&cell_ref).unwrap_or(CellValue::Empty) {
+                    CellValue::Empty => String::new(),
+                    CellValue::Number(n) => format!("{n}"),
+                    CellValue::Text(t) => t,
+                };
+                row_vals.push(s);
+            }
+            out.push_str(&row_vals.join(","));
+            out.push('\n');
+        }
+        out
     }
 }
 
-impl Default for ComponentRegistry {
-    fn default() -> Self {
-        Self::new()
+fn normalize_ref(r: &str) -> Result<String, SheetError> {
+    let up = r.trim().to_ascii_uppercase();
+    let split = up
+        .find(|c: char| c.is_ascii_digit())
+        .ok_or_else(|| SheetError::InvalidRef(r.to_string()))?;
+    let (col, row) = up.split_at(split);
+    if col.len() != 1
+        || !col.chars().all(|c| c.is_ascii_alphabetic())
+        || row.parse::<usize>().is_err()
+    {
+        return Err(SheetError::InvalidRef(r.to_string()));
+    }
+    Ok(up)
+}
+
+fn expand_range(arg: &str) -> Result<Vec<String>, SheetError> {
+    if let Some((start, end)) = arg.split_once(':') {
+        let s = normalize_ref(start)?;
+        let e = normalize_ref(end)?;
+        let c1 = s.as_bytes()[0];
+        let c2 = e.as_bytes()[0];
+        let r1: usize = s[1..].parse().unwrap();
+        let r2: usize = e[1..].parse().unwrap();
+        let mut out = Vec::new();
+        for r in r1.min(r2)..=r1.max(r2) {
+            for c in c1.min(c2)..=c1.max(c2) {
+                out.push(format!("{}{}", c as char, r));
+            }
+        }
+        Ok(out)
+    } else {
+        Ok(vec![normalize_ref(arg)?])
     }
 }
 
@@ -88,93 +167,35 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_register_and_get_aaa() {
+    fn test_sheet_formulas_and_csv_aaa() {
         // Arrange
-        let mut reg = ComponentRegistry::new();
+        let mut s = Sheet::new("Budget");
+        s.set_cell("A1", "10").unwrap();
+        s.set_cell("A2", "20").unwrap();
+        s.set_cell("A3", "30").unwrap();
+        s.set_cell("A4", "=SUM(A1:A3)").unwrap();
+        s.set_cell("B1", "=AVG(A1:A3)").unwrap();
+
         // Act
-        reg.register("comp-1", "Component One").unwrap();
-        let c = reg.get("comp-1");
+        let sum = s.eval_cell("A4").unwrap();
+        let avg = s.eval_cell("B1").unwrap();
+        let csv = s.to_csv(4, 2);
+
         // Assert
-        assert!(c.is_some());
-        assert_eq!(c.unwrap().name, "Component One");
+        assert_eq!(sum, CellValue::Number(60.0));
+        assert_eq!(avg, CellValue::Number(20.0));
+        assert!(csv.contains("60,"));
     }
 
     #[test]
-    fn test_activate_status_lifecycle_aaa() {
+    fn test_invalid_ref_fails_fast_aaa() {
         // Arrange
-        let mut reg = ComponentRegistry::new();
-        reg.register("comp-2", "Component Two").unwrap();
+        let mut s = Sheet::new("Err");
+
         // Act
-        reg.activate("comp-2").unwrap();
-        let c = reg.get("comp-2").unwrap();
+        let res = s.set_cell("123", "5");
+
         // Assert
-        assert_eq!(c.status, ComponentStatus::Active);
-    }
-
-    #[test]
-    fn test_duplicate_registration_aaa() {
-        // Arrange
-        let mut reg = ComponentRegistry::new();
-        reg.register("comp-3", "Component Three").unwrap();
-        // Act
-        let result = reg.register("comp-3", "Component Three Again");
-        // Assert
-        assert!(matches!(result, Err(ComponentError::Duplicate(_))));
-    }
-
-    #[test]
-    fn test_invalid_empty_id_aaa() {
-        // Arrange
-        let mut reg = ComponentRegistry::new();
-        // Act
-        let result = reg.register("", "Empty");
-        // Assert
-        assert!(matches!(result, Err(ComponentError::InvalidId(_))));
-    }
-
-    #[test]
-    fn test_activate_not_found() {
-        // Arrange
-        let mut reg = ComponentRegistry::new();
-        // Act
-        let result = reg.activate("nonexistent");
-        // Assert
-        assert!(matches!(result, Err(ComponentError::NotFound(_))));
-    }
-
-    #[test]
-    fn test_get_nonexistent() {
-        // Arrange
-        let reg = ComponentRegistry::new();
-        // Act / Assert
-        assert!(reg.get("nonexistent").is_none());
-    }
-
-    #[test]
-    fn test_list_components() {
-        // Arrange
-        let mut reg = ComponentRegistry::new();
-        reg.register("sheet-1", "Workbook").unwrap();
-        reg.register("sheet-2", "Template").unwrap();
-        // Act / Assert
-        assert_eq!(reg.list().len(), 2);
-    }
-
-    #[test]
-    fn test_component_default_enabled() {
-        // Arrange
-        let mut reg = ComponentRegistry::new();
-        reg.register("sheet", "Spreadsheet Editor").unwrap();
-        // Act / Assert
-        assert!(reg.get("sheet").unwrap().enabled);
-    }
-
-    #[test]
-    fn test_initial_status_inactive() {
-        // Arrange
-        let mut reg = ComponentRegistry::new();
-        reg.register("sheet", "Spreadsheet Editor").unwrap();
-        // Act / Assert
-        assert_eq!(reg.get("sheet").unwrap().status, ComponentStatus::Inactive);
+        assert_eq!(res, Err(SheetError::InvalidRef("123".into())));
     }
 }
