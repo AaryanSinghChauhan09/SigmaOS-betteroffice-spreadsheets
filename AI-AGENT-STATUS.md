@@ -7,12 +7,12 @@ state. Regenerate rather than hand-editing; per-repo truth lives in
 ## Current working status
 
 - **Component:** SigmaOS-betteroffice-spreadsheets
-- **Description:** SigmaOS BetterOffice — Spreadsheet component
+- **Description:** BetterOffice spreadsheet formula engine and CSV exporter for SigmaOS
 - **Implementation:** Rust — 2 source file(s), ~291 LOC + 1 shell script(s), ~79 LOC
 - **Language:** rust · **Maturity:** implemented
 - **Tests:** no `tests/` dir · **CI workflows:** 1
-- **Last commit:** docs(skill): sync skills/ mirror with filled .agents status (2026-12-21)
-- **Working tree:** clean
+- **Last commit:** docs: sync skills/ mirror + STATUS.md status fields from registry (2026-12-21)
+- **Working tree:** 2 uncommitted change(s)
 
 ## Connection status
 

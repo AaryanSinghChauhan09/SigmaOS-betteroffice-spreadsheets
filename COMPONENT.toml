@@ -2,7 +2,7 @@
 name = "SigmaOS-betteroffice-spreadsheets"
 version = "0.1.0"
 category = "productivity"
-description = "SigmaOS BetterOffice — Spreadsheet component"
+description = "BetterOffice spreadsheet formula engine and CSV exporter for SigmaOS"
 
 [consolidation]
 status = "consolidated"
