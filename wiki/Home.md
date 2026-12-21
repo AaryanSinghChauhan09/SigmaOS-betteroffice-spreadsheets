@@ -4,7 +4,7 @@ SigmaOS BetterOffice — Spreadsheet component
 
 ## Overview
 
-`SigmaOS-betteroffice-spreadsheets` is a SigmaOS component repository. It follows the fleet-wide
+`SigmaOS-betteroffice-spreadsheets` — BetterOffice spreadsheet formula engine and CSV exporter for SigmaOS. It follows the fleet-wide
 engineering principles: single responsibility, fail-fast errors, secure
 defaults, tested code, and SigmaOS identity only.
 
