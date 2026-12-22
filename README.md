@@ -1,6 +1,6 @@
 # SigmaOS-betteroffice-spreadsheets
 
-- **Description:** SigmaOS BetterOffice — Spreadsheet component
+- **Description:** BetterOffice spreadsheet formula engine and CSV exporter for SigmaOS
 - **Language:** Rust · **Maturity:** implemented
 - **Implementation:** Rust crate — 2 source file(s), ~291 non-empty LOC
 - **Tests:** none detected
