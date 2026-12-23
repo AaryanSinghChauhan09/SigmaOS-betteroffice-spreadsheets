@@ -11,4 +11,4 @@ date = "2026-12-04"
 note = "Template scaffold merged into SigmaOS-office per CONSOLIDATION.toml; repo archived (reversible via unarchive)."
 
 [maturity]
-status = "Implemented"
+status = "Consolidated"
