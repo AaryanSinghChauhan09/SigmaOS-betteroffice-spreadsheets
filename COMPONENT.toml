@@ -3,6 +3,7 @@ name = "SigmaOS-betteroffice-spreadsheets"
 version = "0.1.0"
 category = "productivity"
 description = "BetterOffice spreadsheet formula engine and CSV exporter for SigmaOS"
+license = "GPL-3.0-or-later"
 
 [consolidation]
 status = "consolidated"
